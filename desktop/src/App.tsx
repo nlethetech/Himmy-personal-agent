@@ -4108,8 +4108,8 @@ function ProactiveSection() {
 
 const ACT_ICON: Record<string, LucideIcon> = {
   mail: Mail, calendar: Calendar, tasks: CheckSquare, food: UtensilsCrossed,
-  shopping: ShoppingBag, flights: Plane, web: Globe, live_data: MapPin,
-  library: BookOpen, memory: Sparkles,
+  shopping: ShoppingBag, flights: Plane, world_flights: Plane, web: Globe, live_data: MapPin,
+  library: BookOpen, memory: Sparkles, markets: TrendingUp, fx: Wallet,
 };
 
 function ActivitySection() {

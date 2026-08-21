@@ -274,6 +274,30 @@ def register(registry: ToolRegistry) -> list[str]:
     except Exception:  # noqa: BLE001 - best-effort; shopping search just won't be offered
         pass
 
+    # --- Worldwide FX: any-currency rates + conversion (keyless, ER-API) -------------------
+    try:
+        from himmy_app.connectors.fx import FxConnector
+
+        registered += FxConnector().register_tools(registry)
+    except Exception:  # noqa: BLE001 - best-effort; global FX just won't be offered
+        pass
+
+    # --- Worldwide stocks/indices/crypto quotes (keyless, Yahoo) ---------------------------
+    try:
+        from himmy_app.connectors.stocks import StocksConnector
+
+        registered += StocksConnector().register_tools(registry)
+    except Exception:  # noqa: BLE001 - best-effort; global quotes just won't be offered
+        pass
+
+    # --- Worldwide flights: route resolution + booking link (+ token-gated fares) ----------
+    try:
+        from himmy_app.connectors.flights_world import WorldFlightsConnector
+
+        registered += WorldFlightsConnector().register_tools(registry)
+    except Exception:  # noqa: BLE001 - best-effort; world flights just won't be offered
+        pass
+
     # --- Weather forecast: a place name (geocoded) OR lat/lon -> honest dated forecast ----
     # READ-ONLY. Distinct from the current-only `weather` data-source tool: this returns a
     # multi-day forecast for a SPECIFIC place + date window (honest about the ~16-day horizon).

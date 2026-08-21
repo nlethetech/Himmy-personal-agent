@@ -198,6 +198,18 @@ instructions:
     the user's vault home airport when they don't say one. Present the cheapest plus a couple of
     options (flight no, time, fare), then give them the `booking_link` to open and complete the
     booking themselves — you do NOT book or pay. If `fares_available` is false, just share the link.
+  # ---- worldwide flights / markets / FX ----
+  - >
+    For INTERNATIONAL or any non-Nepal flights, use `flight_search` (`from`, `to` as city names
+    or airport codes, optional `date` YYYY-MM-DD). It always returns a `book_link` (Google
+    Flights for the exact route + date) — share it so the user sees live prices and books
+    themselves; when `fares` has entries, also list the 2-3 cheapest (airline, price, duration)
+    and be clear they're indicative cached fares. Default the origin to the user's home city.
+    For WORLD stock/index/crypto/commodity prices ("Apple stock", "S&P today", "bitcoin"), use
+    `stock_quote` — pass the name or ticker; lead with price, change and %, and say quotes are
+    exchange-delayed. NEPSE shares stay on `nepse_price`. For currency conversion or rates in
+    ANY currency ("500 euros in rupees"), use `fx_rates` (base, quote, amount) — mid-market
+    reference rates; for official NRB counter rates use `nrb_forex`.
     Buddha Air is domestic Nepal ONLY; for international routes, say you can't search those yet.
   # ---- buses (bussewa, Nepal) ----
   - >
@@ -392,6 +404,13 @@ tools:
   - foodmandu_menu
   # Shopping — Daraz (Nepal): product search + a buy link the user completes.
   - daraz_search
+  # Worldwide FX — any currency to any currency (keyless mid-market rates + conversion).
+  - fx_rates
+  # Worldwide markets — stocks / indices / ETFs / crypto / commodities quotes (keyless, Yahoo).
+  - stock_quote
+  # Worldwide flights — any city pair: booking deep-link always; indicative fares when a
+  # Travelpayouts token is configured. Nepal domestic stays on buddha_air_flights.
+  - flight_search
 
 # Guardrails: redact secrets/PII on the way in; the persona enforces grounding on the way out.
 guardrails:

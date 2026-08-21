@@ -108,6 +108,28 @@ SURFACES: list[dict[str, Any]] = [
         "tools": {"on": ["bussewa_buses"]},
     },
     {
+        "key": "world_flights", "label": "Flights (worldwide)", "service": "Any city pair",
+        "desc": "Find international routes and booking links (indicative fares with a free "
+                "Travelpayouts token).",
+        "default": "on", "parent": "concierge",
+        "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
+        "tools": {"on": ["flight_search"]},
+    },
+    {
+        "key": "markets", "label": "Markets", "service": "World stocks & crypto",
+        "desc": "Look up worldwide stock, index, ETF, crypto and commodity quotes.",
+        "default": "on",
+        "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
+        "tools": {"on": ["stock_quote"]},
+    },
+    {
+        "key": "fx", "label": "Exchange rates", "service": "Worldwide FX",
+        "desc": "Convert between ~160 currencies at mid-market reference rates.",
+        "default": "on",
+        "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
+        "tools": {"on": ["fx_rates"]},
+    },
+    {
         "key": "nepse", "label": "NEPSE", "service": "Nepal stock prices",
         "desc": "Look up live NEPSE share prices and recent OHLCV.",
         "default": "on",
