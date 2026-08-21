@@ -222,6 +222,7 @@ export type PermLevel = { value: string; label: string };
 export type PermSurface = {
   key: string; label: string; service: string; desc: string;
   levels: PermLevel[]; level: string; requires?: string | null;
+  parent?: string | null; effective?: string;
   granted_tools: string[]; connected?: boolean; account?: string | null;
 };
 export type PermsCatalog = { ok: boolean; surfaces: PermSurface[]; levels: Record<string, string> };

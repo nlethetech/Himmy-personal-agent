@@ -20,6 +20,7 @@ import {
 import {
   api, type Health, type Paper, type Collection,
   type NewsArticle, type SavedArticle, type ArticleContent, type NewsFolder, type NewsHighlight, type RecPaper,
+  type DevelopingStory,
   type Task, type ChatSession, type ResearchResult, type Pending,
   type GoogleStatus, type MailMessage, type MailFull, type CalendarEvent, type Usage, type UsageTotals,
   type TelegramStatus,
@@ -50,11 +51,12 @@ import ChatMarkdown from "./ChatMarkdown";
 // "planner" is the nav tab; "tasks"/"calendar" stay as sections so deep-links (e.g. a home
 // card) can open the Planner on the right sub-tab.
 type Section = "today" | "news" | "library" | "do" | "planner" | "tasks" | "calendar" | "mail" | "routines";
+// Concierge is deliberately NOT in the top bar any more — it's a chat skill (⌘K), toggled in
+// Settings → Permissions. The "do" section/route stays wired so nav("do") deep-links still work.
 const NAV: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "today", label: "Today", icon: Sun },
   { id: "news", label: "News", icon: Newspaper },
   { id: "library", label: "Library", icon: BookOpen },
-  { id: "do", label: "Concierge", icon: ConciergeBell },
   { id: "mail", label: "Mail", icon: Mail },
 ];
 
@@ -3930,9 +3932,23 @@ function PermissionsSection({ onGoConnections }: { onGoConnections: () => void }
         <div className="h-32 grid place-items-center text-mac-ink3"><Loader2 size={18} className="animate-spin" /></div>
       ) : (
         <div className="space-y-2">
-          {data.surfaces.map((s) => (
-            <PermissionRow key={s.key} s={s} onSet={(v) => setLevel(s.key, v)} onGoConnections={onGoConnections} />
-          ))}
+          {data.surfaces.filter((s) => !s.parent).map((s) => {
+            const children = data.surfaces.filter((c) => c.parent === s.key);
+            const masterOff = s.level === "off";
+            return (
+              <div key={s.key}>
+                <PermissionRow s={s} onSet={(v) => setLevel(s.key, v)} onGoConnections={onGoConnections} />
+                {children.length > 0 && (
+                  <div className={`ml-5 mt-1.5 space-y-1.5 border-l border-mac-stroke pl-3 transition-opacity ${
+                    masterOff ? "opacity-40 pointer-events-none" : ""}`}>
+                    {children.map((c) => (
+                      <PermissionRow key={c.key} s={c} onSet={(v) => setLevel(c.key, v)} onGoConnections={onGoConnections} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -7762,7 +7778,7 @@ type Msg = {
   researching?: boolean;     // a deep-research run in flight (distinct from token streaming)
   approval?: ApprovalState;  // Himmy proposed a gated action awaiting the user's OK
 };
-const CHIPS = ["What's in my library?", "Summarise a paper", "Find related work", "Plan my day"];
+const CHIPS = ["What's in my library?", "Summarise a paper", "Plan my day", "Find me lunch nearby"];
 
 // One stable conversation id per install, persisted so refreshes keep context.
 const SESSION_KEY = "daybook.chat.session";

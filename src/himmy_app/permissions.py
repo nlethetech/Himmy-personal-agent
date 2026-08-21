@@ -68,30 +68,42 @@ SURFACES: list[dict[str, Any]] = [
         },
     },
     {
+        # MASTER switch for the whole Concierge skill (errands via chat). It grants no tools of
+        # its own — turning it OFF force-offs every child surface below (parent == "concierge"),
+        # hiding all errand tools from the model in one move. The Concierge board UI is gone from
+        # the top bar; chat is the only way in, and this is its on/off switch.
+        "key": "concierge", "label": "Concierge", "service": "Errands via chat",
+        "desc": "Let Himmy run errands in chat — find food, deals, flights and buses, and hand "
+                "you the link to complete. Turn off to remove the whole skill.",
+        "default": "on",
+        "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
+        "tools": {"on": []},
+    },
+    {
         "key": "food", "label": "Foodmandu", "service": "Food delivery (Nepal)",
         "desc": "Search restaurants and read menus.",
-        "default": "on",
+        "default": "on", "parent": "concierge",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["foodmandu_search", "foodmandu_dishes", "foodmandu_menu"]},
     },
     {
         "key": "shopping", "label": "Daraz", "service": "Online shopping (Nepal)",
         "desc": "Search products and deals.",
-        "default": "on",
+        "default": "on", "parent": "concierge",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["daraz_search"]},
     },
     {
         "key": "flights", "label": "Buddha Air", "service": "Domestic flights (Nepal)",
         "desc": "Look up live fares and flight times.",
-        "default": "on",
+        "default": "on", "parent": "concierge",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["buddha_air_flights"]},
     },
     {
         "key": "buses", "label": "Bussewa", "service": "Bus tickets (Nepal)",
         "desc": "Find live bus departures, fares and seats; book on bussewa.",
-        "default": "on",
+        "default": "on", "parent": "concierge",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["bussewa_buses"]},
     },
@@ -204,12 +216,26 @@ def save(levels: dict[str, str], cfg: HimmyConfig | None = None) -> dict[str, st
 
 
 def level_of(key: str, cfg: HimmyConfig | None = None) -> str:
-    return current(cfg).get(key, _BY_KEY.get(key, {}).get("default", "off"))
+    """The EFFECTIVE level of a surface (a parent master switch that's off wins)."""
+    return effective(cfg).get(key, _BY_KEY.get(key, {}).get("default", "off"))
+
+
+def effective(cfg: HimmyConfig | None = None) -> dict[str, str]:
+    """Levels with master switches applied: a child surface whose parent is OFF is OFF, no
+    matter what its own saved level says (the child's choice is kept for when the parent
+    comes back on)."""
+    levels = current(cfg)
+    out = dict(levels)
+    for s in SURFACES:
+        parent = s.get("parent")
+        if parent and levels.get(parent) == "off":
+            out[s["key"]] = "off"
+    return out
 
 
 def allowed_tools(cfg: HimmyConfig | None = None) -> set[str]:
-    """All governed tool names permitted at the current levels."""
-    levels = current(cfg)
+    """All governed tool names permitted at the current (master-applied) levels."""
+    levels = effective(cfg)
     allowed: set[str] = set()
     for s in SURFACES:
         allowed |= set(s["tools"].get(levels.get(s["key"], "off"), []))
@@ -228,11 +254,15 @@ def disabled_note(cfg: HimmyConfig | None = None) -> str:
     levels = current(cfg)
     phrases: list[str] = []
     for s in SURFACES:
+        # A child silenced only by its master is covered by the master's own phrase.
+        if s.get("parent") and levels.get(s["parent"]) == "off":
+            continue
         lvl = levels.get(s["key"], s["default"])
         if lvl == s["default"]:
             continue
         if lvl == "off":
-            phrases.append(f"{s['label']} is OFF")
+            kids = [c["label"] for c in SURFACES if c.get("parent") == s["key"]]
+            phrases.append(f"{s['label']} is OFF" + (f" (covers {', '.join(kids)})" if kids else ""))
         elif lvl == "read":
             phrases.append(f"{s['label']} is READ-ONLY (you can view but not change/send)")
         else:
@@ -252,13 +282,15 @@ def catalog(cfg: HimmyConfig | None = None, *, google_connected: bool = False,
     """The full picture for the Settings UI: each surface, its options, the current level, and
     (for connection-backed surfaces) whether the underlying account is connected."""
     levels = current(cfg)
+    eff = effective(cfg)
     out: list[dict[str, Any]] = []
     for s in SURFACES:
         item = {
             "key": s["key"], "label": s["label"], "service": s.get("service", ""),
             "desc": s["desc"], "levels": s["levels"], "level": levels[s["key"]],
-            "requires": s.get("requires"),
-            "granted_tools": sorted(s["tools"].get(levels[s["key"]], [])),
+            "requires": s.get("requires"), "parent": s.get("parent"),
+            "effective": eff[s["key"]],
+            "granted_tools": sorted(s["tools"].get(eff[s["key"]], [])),
         }
         if s.get("requires") == "google":
             item["connected"] = bool(google_connected)
@@ -267,5 +299,5 @@ def catalog(cfg: HimmyConfig | None = None, *, google_connected: bool = False,
     return {"ok": True, "surfaces": out, "levels": levels}
 
 
-__all__ = ["SURFACES", "current", "save", "level_of", "allowed_tools", "gate_tools",
-           "disabled_note", "catalog"]
+__all__ = ["SURFACES", "current", "save", "level_of", "effective", "allowed_tools",
+           "gate_tools", "disabled_note", "catalog"]
