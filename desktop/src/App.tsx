@@ -31,7 +31,7 @@ import {
   type UserProfile, type ProfileLayer,
   type DoBoard, type DoPick, type DoPromo, type DoSuggestion, type DoRestaurant, type DoMenuItem,
   type DoCartView, type DoCartAdd, type DoFlights, type DoFlight, type DoBuses, type DoBus,
-  type PermsCatalog, type PermSurface, type ActivityItem,
+  type PermsCatalog, type PermSurface, type ActivityItem, type HomeInfo,
   type DoTrip, type DoTripDay, type DoTripItem, type DoTripHotel, type DoTripEat,
   type DoTripTransportCompare,
   type DoWeather, type DoWeatherDay,
@@ -3663,6 +3663,65 @@ function FilesSection() {
   );
 }
 
+// Home location — one field that makes the whole app region-aware: news Local desk, weather,
+// holiday calendar, routine timezone, and which regional services (Nepal pack) even exist.
+function HomeCard() {
+  const [home, setHome] = useState<HomeInfo | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.home.get().then((r) => setHome(r.home)).catch(() => {}); }, []);
+  const save = async () => {
+    if (!input.trim() || busy) return;
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.home.set(input.trim());
+      setHome(r.home); setEditing(false); setInput("");
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't find that place — try adding the country.");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-xl border border-mac-stroke bg-mac-fill p-3.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex items-center gap-2.5">
+          <MapPin size={15} className="text-mac-accentHi shrink-0" />
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-mac-ink">
+              Home{home ? ` — ${home.city}, ${home.country}` : ""}
+            </div>
+            <div className="text-[11.5px] text-mac-ink3 leading-snug">
+              {home ? `${home.timezone} · ${home.currency}. ` : ""}
+              Local news, weather, holidays and regional services follow this.
+            </div>
+          </div>
+        </div>
+        {!editing && (
+          <button onClick={() => setEditing(true)}
+            className="h-7 px-3 shrink-0 rounded-[8px] text-[11.5px] font-medium bg-mac-fillHi text-mac-ink hover:brightness-110 transition-all">
+            Change
+          </button>
+        )}
+      </div>
+      {editing && (
+        <div className="mt-2.5 flex items-center gap-2">
+          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+            placeholder="City — e.g. Kathmandu, or Berlin, Germany"
+            className="flex-1 h-8 rounded-lg bg-mac-fill border border-mac-stroke px-2.5 text-[13px] text-mac-ink outline-none focus:border-mac-accent placeholder:text-mac-ink3" />
+          <button onClick={save} disabled={busy || !input.trim()}
+            className="h-8 px-3.5 rounded-[9px] text-[12px] font-semibold text-white bg-gradient-to-b from-mac-accentHi to-mac-accent ring-1 ring-inset ring-white/15 hover:brightness-[1.06] transition-all disabled:opacity-40 inline-flex items-center gap-1.5">
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} strokeWidth={2.5} />}
+            Set home
+          </button>
+        </div>
+      )}
+      {err && <p className="mt-1.5 text-[11.5px] text-mac-red">{err}</p>}
+    </div>
+  );
+}
+
 function ProfileSettings() {
   const [prof, setProf] = useState<UserProfile | null>(null);
   const [saving, setSaving] = useState(false);
@@ -3711,6 +3770,8 @@ function ProfileSettings() {
         Himmy uses this on every answer and action, so its help fits you. Tell it what matters, and
         let it learn the rest from your library, notes, and tasks.
       </p>
+
+      <HomeCard />
 
       <label className="block">
         <span className="block text-[10.5px] uppercase tracking-wide text-mac-ink3 mb-1">About you</span>
@@ -3960,12 +4021,14 @@ function PermissionRow({ s, onSet, onGoConnections }: {
 }) {
   const needsGoogle = s.requires === "google" && !s.connected;
   return (
-    <div className="rounded-xl border border-mac-stroke bg-mac-fill p-3.5 flex items-start justify-between gap-4">
+    <div className={`rounded-xl border border-mac-stroke bg-mac-fill p-3.5 flex items-start justify-between gap-4 ${
+      s.region_locked ? "opacity-45" : ""}`}>
       <div className="min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[13px] font-medium text-mac-ink">{s.label}</span>
           {s.service && <span className="text-[11px] text-mac-ink3">· {s.service}</span>}
           {needsGoogle && <Pill tone="orange">Not connected</Pill>}
+          {s.region_locked && <Pill tone="orange">Not in your country</Pill>}
         </div>
         <div className="text-[11.5px] text-mac-ink3 mt-0.5 max-w-[44ch] leading-snug">{s.desc}</div>
         {needsGoogle && (
@@ -6810,6 +6873,7 @@ function newsCatIcon(cat: string): LucideIcon {
   switch (cat) {
     case "For You": return Sparkles;
     case "Nepal": return MapPin;
+    case "Local": return MapPin;
     case "World": return Globe;
     case "Business": return TrendingUp;
     case "Technology": return Cpu;
@@ -6838,6 +6902,18 @@ type ReadTarget = {
 
 function News() {
   const [view, setView] = useState<NewsView>({ kind: "feed", cat: "Nepal" });
+  // Home-aware sections from the backend ("Nepal" becomes "Local" abroad); static fallback.
+  const [feeds, setFeeds] = useState<string[]>(NEWS_FEEDS);
+  useEffect(() => {
+    api.news.categories().then((r) => {
+      if (Array.isArray(r.categories) && r.categories.length) {
+        setFeeds(r.categories);
+        // If the default section doesn't exist in this region, land on the first real feed.
+        setView((v) => (v.kind === "feed" && !r.categories.includes(v.cat)
+          ? { kind: "feed", cat: r.categories[1] || r.categories[0] } : v));
+      }
+    }).catch(() => {});
+  }, []);
   const [items, setItems] = useState<NewsArticle[]>([]);
   const [saved, setSaved] = useState<SavedArticle[]>([]);
   const [folders, setFolders] = useState<NewsFolder[]>([]);
@@ -6980,7 +7056,7 @@ function News() {
 
   return (
     <div className="h-full flex">
-      <NewsRail feeds={NEWS_FEEDS} folders={folders} savedTotal={savedTotal} view={view} onPick={setView} />
+      <NewsRail feeds={feeds} folders={folders} savedTotal={savedTotal} view={view} onPick={setView} />
 
       <div className="flex-1 flex flex-col min-w-0">
         <div className="shrink-0 h-[60px] px-7 flex items-center justify-between">
@@ -7038,7 +7114,7 @@ function News() {
                   </div>
                   <div className="text-[14px] font-medium text-mac-ink">Build your For You feed</div>
                   <p className="mt-1.5 text-[12.5px] text-mac-ink2 leading-snug">
-                    Add a few topics above, or just start reading papers and articles — Himmy learns your taste and curates from {NEWS_FEEDS.length - 1} sections.
+                    Add a few topics above, or just start reading papers and articles — Himmy learns your taste and curates from {feeds.length - 1} sections.
                   </p>
                 </div>
               </div>

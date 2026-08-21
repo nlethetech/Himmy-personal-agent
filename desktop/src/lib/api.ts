@@ -223,9 +223,16 @@ export type PermSurface = {
   key: string; label: string; service: string; desc: string;
   levels: PermLevel[]; level: string; requires?: string | null;
   parent?: string | null; effective?: string;
+  region?: string | null; region_locked?: boolean;
   granted_tools: string[]; connected?: boolean; account?: string | null;
 };
 export type PermsCatalog = { ok: boolean; surfaces: PermSurface[]; levels: Record<string, string> };
+// Home location — where the user lives (drives region packs, news Local desk, tz, currency).
+export type HomeInfo = {
+  city: string; country: string; country_code: string;
+  lat: number; lon: number; timezone: string; currency: string;
+};
+export type HomeResult = { ok: boolean; home: HomeInfo; set: boolean };
 
 // Activity log — a plain-English record of what Himmy did.
 export type ActivityItem = {
@@ -1014,6 +1021,13 @@ export const api = {
   permissions: {
     get: () => jget<PermsCatalog>("/permissions"),
     set: (levels: Record<string, string>) => jput<PermsCatalog>("/permissions", { levels }),
+  },
+
+  // Home location — where the user lives. Drives region packs (Nepal services), the news
+  // Local desk, weather/AQI defaults, the holiday calendar, and routine timezones.
+  home: {
+    get: () => jget<HomeResult>("/home"),
+    set: (city: string) => jput<HomeResult>("/home", { city }),
   },
 
   // Markets — live NEPSE price / NRB forex / Kathmandu air quality. Thin reads over the same

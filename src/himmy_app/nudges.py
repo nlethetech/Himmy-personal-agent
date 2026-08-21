@@ -193,9 +193,15 @@ def _festival_copy(name: str, days: int, note: str) -> tuple[str, str]:
     short = _festival_short_name(name)
     when = "today" if days <= 0 else ("tomorrow" if days == 1 else f"in {days} days")
     low = name.lower()
-    if any(k in low for k in _TRAVEL_FESTIVALS):
+    try:
+        from himmy_app import home as _home
+
+        at_home_in_nepal = _home.get().is_nepal
+    except Exception:  # noqa: BLE001
+        at_home_in_nepal = True
+    if at_home_in_nepal and any(k in low for k in _TRAVEL_FESTIVALS):
         # e.g. "Dashain's in 9 days — buses sell out fast. Want me to check
-        # Kathmandu->Pokhara fares?"
+        # Kathmandu->Pokhara fares?" (Nepal-only: the bus/fare concierge doesn't run abroad.)
         title = f"{short} {when}"
         body = (
             f"{short}'s {when} — buses sell out fast. "
@@ -437,7 +443,10 @@ async def _aqi_nudge(cfg: HimmyConfig, inbox: Any, checked: dict[str, Any]) -> i
 
     from himmy_app import weather
 
-    aq = await weather.air_quality(_KTM_LAT, _KTM_LON)
+    from himmy_app import home as _home
+
+    h = _home.get()
+    aq = await weather.air_quality(h.lat, h.lon)
     if not aq.get("ok"):
         checked["aqi"] = "unavailable"
         return 0
@@ -458,22 +467,22 @@ async def _aqi_nudge(cfg: HimmyConfig, inbox: Any, checked: dict[str, Any]) -> i
     # One nudge per Nepal DAY: the AD date in the key + SELECT-before-INSERT dedup guarantee the
     # ~3h loop can't re-fire it (and tomorrow's elevated reading gets its own fresh nudge).
     day = now_np.date().isoformat()
-    key = f"aqi-ktm-{day}"
-    title = f"Kathmandu AQI {aqi_val} ({category})"
-    body = _aqi_copy(aqi_val, category)
+    key = f"aqi-{h.city.lower().replace(' ', '-')}-{day}"
+    title = f"{h.city} AQI {aqi_val} ({category})"
+    body = _aqi_copy(aqi_val, category, h.city)
     created = 1 if inbox.add_nudge(key=key, title=title, body=body) is not None else 0
     checked["aqi"] = aqi_val
     return created
 
 
-def _aqi_copy(aqi_val: int, category: str) -> str:
+def _aqi_copy(aqi_val: int, category: str, city: str = "Kathmandu") -> str:
     """Short, actionable copy for the morning AQI nudge — mask-up phrasing once it's Unhealthy."""
     # 101-150 USG: heads-up for sensitive groups; 151+ Unhealthy or worse: mask up outdoors.
     tail = (
         "mask up outdoors." if aqi_val >= 151
         else "sensitive groups should limit prolonged time outdoors."
     )
-    return f"Kathmandu AQI {aqi_val} ({category}) — {tail}"
+    return f"{city} AQI {aqi_val} ({category}) — {tail}"
 
 
 # ---------------------------------------------------------------------------------------

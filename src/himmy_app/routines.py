@@ -62,7 +62,16 @@ def _local_zone() -> Any:
     must hand it a zone-aware now (Nepal by default) — otherwise 'every day at 07:00' would
     fire at 07:00 UTC (12:45 in Kathmandu) instead of 07:00 local.
     """
-    name = os.environ.get("HIMMY_TZ") or "UTC"
+    name = os.environ.get("HIMMY_TZ")
+    if not name:
+        # No explicit override → the user's HOME timezone (Kathmandu unless they moved it in
+        # Settings), so "daily at 07:00" means 07:00 where they actually live.
+        try:
+            from himmy_app import home
+
+            name = home.get().timezone
+        except Exception:  # noqa: BLE001
+            name = "UTC"
     try:
         return ZoneInfo(name)
     except Exception:  # noqa: BLE001 - a bad tz name falls back to UTC, never crashes

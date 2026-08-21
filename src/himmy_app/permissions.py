@@ -82,28 +82,28 @@ SURFACES: list[dict[str, Any]] = [
     {
         "key": "food", "label": "Foodmandu", "service": "Food delivery (Nepal)",
         "desc": "Search restaurants and read menus.",
-        "default": "on", "parent": "concierge",
+        "default": "on", "parent": "concierge", "region": "NP",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["foodmandu_search", "foodmandu_dishes", "foodmandu_menu"]},
     },
     {
         "key": "shopping", "label": "Daraz", "service": "Online shopping (Nepal)",
         "desc": "Search products and deals.",
-        "default": "on", "parent": "concierge",
+        "default": "on", "parent": "concierge", "region": "NP",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["daraz_search"]},
     },
     {
         "key": "flights", "label": "Buddha Air", "service": "Domestic flights (Nepal)",
         "desc": "Look up live fares and flight times.",
-        "default": "on", "parent": "concierge",
+        "default": "on", "parent": "concierge", "region": "NP",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["buddha_air_flights"]},
     },
     {
         "key": "buses", "label": "Bussewa", "service": "Bus tickets (Nepal)",
         "desc": "Find live bus departures, fares and seats; book on bussewa.",
-        "default": "on", "parent": "concierge",
+        "default": "on", "parent": "concierge", "region": "NP",
         "levels": [{"value": "off", "label": "Off"}, {"value": "on", "label": "On"}],
         "tools": {"on": ["bussewa_buses"]},
     },
@@ -220,13 +220,31 @@ def level_of(key: str, cfg: HimmyConfig | None = None) -> str:
     return effective(cfg).get(key, _BY_KEY.get(key, {}).get("default", "off"))
 
 
+def _home_cc(cfg: HimmyConfig | None) -> str:
+    """The user's home country code (lazy import — home also imports config)."""
+    try:
+        from himmy_app import home
+
+        return home.get(cfg).country_code
+    except Exception:  # noqa: BLE001 - home unreadable → historical default (Nepal)
+        return "NP"
+
+
 def effective(cfg: HimmyConfig | None = None) -> dict[str, str]:
-    """Levels with master switches applied: a child surface whose parent is OFF is OFF, no
-    matter what its own saved level says (the child's choice is kept for when the parent
-    comes back on)."""
+    """Levels with master switches AND region applied.
+
+    - A child surface whose parent is OFF is OFF, whatever its own saved level says (the
+      child's choice is kept for when the parent comes back on).
+    - A surface tagged with a ``region`` is OFF when the user's home country doesn't match —
+      Foodmandu can't deliver to Berlin, so the tool shouldn't even be offered there.
+    """
     levels = current(cfg)
+    cc = _home_cc(cfg)
     out = dict(levels)
     for s in SURFACES:
+        if s.get("region") and s["region"] != cc:
+            out[s["key"]] = "off"
+            continue
         parent = s.get("parent")
         if parent and levels.get(parent) == "off":
             out[s["key"]] = "off"
@@ -252,8 +270,20 @@ def gate_tools(spec_tools: list[str], cfg: HimmyConfig | None = None) -> list[st
 def disabled_note(cfg: HimmyConfig | None = None) -> str:
     """A persona line so Himmy gracefully explains what's turned off (or empty if all-on)."""
     levels = current(cfg)
+    cc = _home_cc(cfg)
     phrases: list[str] = []
+    # Region-locked services first — worded as "not available where you live", NOT as a
+    # setting the user chose, so Himmy explains it truthfully ("Foodmandu only covers Nepal").
+    locked = [s["label"] for s in SURFACES if s.get("region") and s["region"] != cc]
+    if locked:
+        phrases.append(
+            ", ".join(locked) + " only operate in Nepal and the user's home country isn't Nepal "
+            "— these services are unavailable where they live (suggest a local alternative "
+            "or web search instead)"
+        )
     for s in SURFACES:
+        if s.get("region") and s["region"] != cc:
+            continue  # already covered by the region phrase above
         # A child silenced only by its master is covered by the master's own phrase.
         if s.get("parent") and levels.get(s["parent"]) == "off":
             continue
@@ -283,6 +313,7 @@ def catalog(cfg: HimmyConfig | None = None, *, google_connected: bool = False,
     (for connection-backed surfaces) whether the underlying account is connected."""
     levels = current(cfg)
     eff = effective(cfg)
+    cc = _home_cc(cfg)
     out: list[dict[str, Any]] = []
     for s in SURFACES:
         item = {
@@ -290,6 +321,8 @@ def catalog(cfg: HimmyConfig | None = None, *, google_connected: bool = False,
             "desc": s["desc"], "levels": s["levels"], "level": levels[s["key"]],
             "requires": s.get("requires"), "parent": s.get("parent"),
             "effective": eff[s["key"]],
+            "region": s.get("region"),
+            "region_locked": bool(s.get("region") and s["region"] != cc),
             "granted_tools": sorted(s["tools"].get(eff[s["key"]], [])),
         }
         if s.get("requires") == "google":

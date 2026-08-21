@@ -266,6 +266,20 @@ def _build_runtime(cfg: Any, on_event: Any, *, checkpoint_store: Any = None) -> 
     except Exception:  # noqa: BLE001 - permissions must never break building the agent
         pass
 
+    # Ground the agent in WHERE the user lives (Settings → You → Home): weather defaults, "near
+    # me" questions, local time, currency — one line keeps every surface region-correct.
+    try:
+        from himmy_app import home as _home
+
+        h = _home.get(cfg)
+        spec.instructions = list(spec.instructions) + [
+            f"The user's home is {h.city}, {h.country} (timezone {h.timezone}; local currency "
+            f"{h.currency}). Default place-dependent answers (weather, time, 'near me', prices) "
+            "to their home unless they name somewhere else."
+        ]
+    except Exception:  # noqa: BLE001 - home must never break building the agent
+        pass
+
     # Personalize EVERY surface consistently. Injecting Himmy's TONE (Settings → You) and a compact
     # "about you" block here — at the runtime level — means the app chat, Telegram, the daily brief,
     # and routines all share the SAME voice + knowledge of the user. (This used to live only on the

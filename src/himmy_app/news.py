@@ -107,6 +107,23 @@ NEPAL_NE_SOURCES: list[tuple[str, str]] = [
 #: feed) always leads.
 CATEGORIES = ["For You", "Nepal", "World", "Business", "Technology"]
 
+
+def effective_categories() -> list[str]:
+    """The category list for the user's HOME country.
+
+    Nepal keeps the hand-curated Nepal desk. Anywhere else swaps it for a "Local" desk —
+    Google's keyless per-country top-stories RSS — so the app reads like a local paper in
+    London or Delhi just as it does in Kathmandu. (Countries without an English Google News
+    edition fall back to the world edition; still news, just less local.)"""
+    try:
+        from himmy_app import home
+
+        if not home.get().is_nepal:
+            return ["For You", "Local", "World", "Business", "Technology"]
+    except Exception:  # noqa: BLE001
+        pass
+    return CATEGORIES
+
 #: Reputable source DOMAINS used to filter search-derived results (e.g. the Google-News pool in
 #: "For You") down to trustworthy outlets. It's the union of every curated feed's domain above
 #: PLUS other well-known reputable outlets we don't run a standing feed for — so a Google-News hit
@@ -803,6 +820,8 @@ class NewsService:
                 return {"ok": True, "category": category, "items": [], "needs_interests": True}
         elif category == "Nepal":
             items = await self._nepal_feed()
+        elif category == "Local":
+            items = await self._local_feed()
         else:
             items = await self._category(category)
         cache[category] = {
@@ -832,8 +851,45 @@ class NewsService:
                 pass
         return await self._category("Nepal")
 
+    async def _local_feed(self) -> list[dict[str, Any]]:
+        """The "Local" desk for a non-Nepal home: Google News top stories for that country.
+
+        Keyless and maintained by Google per country — the same feed family "For You" already
+        queries, so no new dependency. Items carry the real outlet in ``source``."""
+        try:
+            from himmy_app import home
+
+            cc = home.get().country_code
+        except Exception:  # noqa: BLE001
+            cc = "US"
+        url = f"https://news.google.com/rss?gl={cc}&hl=en-{cc}&ceid={cc}:en"
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True,
+                                     headers={"User-Agent": "Mozilla/5.0 (Himmy)"}) as c:
+            try:
+                r = await c.get(url)
+                xml = r.text if r.status_code == 200 else ""
+            except Exception:  # noqa: BLE001
+                return []
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for b in re.findall(r"<item>(.*?)</item>", xml, re.DOTALL)[:60]:
+            def tag(n: str) -> str:
+                m = re.search(rf"<{n}[^>]*>(.*?)</{n}>", b, re.DOTALL)
+                return _clean(m.group(1)) if m else ""
+            title = tag("title")
+            link = tag("link")
+            if not title or not link or title.lower() in seen:
+                continue
+            seen.add(title.lower())
+            ts = _parse_date(tag("pubDate"))
+            out.append({
+                "title": title, "url": link, "source": tag("source"),
+                "image": "", "snippet": "", "ts": ts, "ago": _ago(ts),
+            })
+        return out[:45]
+
     def categories(self) -> list[str]:
-        return CATEGORIES
+        return effective_categories()
 
     # ---- developing stories — events covered by several articles, clustered together --------
     async def developing(self, categories: list[str] | None = None, *,
@@ -844,7 +900,7 @@ class NewsService:
         (proper nouns/topics, with generic news words stopped), and greedily group headlines that
         share >=2 key terms. A cluster with >= ``min_articles`` is a developing story, ranked by how
         many articles (and sources) are covering it, then recency. Returns ``{ok, stories}``."""
-        cats = categories or ["Nepal", "World", "Business", "Technology"]
+        cats = categories or [c for c in effective_categories() if c != "For You"]
         pool: list[dict[str, Any]] = []
         seen_titles: set[str] = set()
         for cat in cats:

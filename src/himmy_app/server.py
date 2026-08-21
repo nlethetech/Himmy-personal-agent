@@ -529,6 +529,10 @@ class PermissionsUpdate(BaseModel):
     levels: dict[str, str]
 
 
+class HomeUpdate(BaseModel):
+    city: str  # "Kathmandu" or "Berlin, Germany" — geocoded server-side
+
+
 class TelegramConfig(BaseModel):
     token: str
 
@@ -2288,6 +2292,30 @@ def create_app() -> FastAPI:
     async def permissions_set(body: PermissionsUpdate) -> dict[str, Any]:
         _perms.save(body.levels, cfg)
         return _permissions_payload()
+
+    # ---- home location: where the user lives — drives region packs, news, weather -------
+    from dataclasses import asdict as _asdict
+
+    from himmy_app import home as _home
+
+    @app.get("/home")
+    async def home_get() -> dict[str, Any]:
+        return {"ok": True, "home": _asdict(_home.get(cfg)), "set": _home.is_set(cfg)}
+
+    @app.put("/home")
+    async def home_set(body: HomeUpdate) -> dict[str, Any]:
+        try:
+            h = await _home.set_city(body.city, cfg)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        # Moving home invalidates country-keyed caches (holiday feed) right away.
+        try:
+            from himmy_app import festivals as _festivals
+
+            _festivals.reset_cache()
+        except Exception:  # noqa: BLE001
+            pass
+        return {"ok": True, "home": _asdict(h), "set": True}
 
     # ---- activity log: a plain-English record of what Himmy did -------------------------
     from himmy_app import activity as _activity

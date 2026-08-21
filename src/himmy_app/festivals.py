@@ -40,11 +40,40 @@ from himmy_app.connectors._net import (
     write_json_snapshot,
 )
 
-#: Google's public "Holidays in Nepal" iCalendar feed (keyless, maintained, lunar-correct).
-_FEED_URL = (
-    "https://calendar.google.com/calendar/ical/"
-    "en.np%23holiday%40group.v.calendar.google.com/public/basic.ics"
-)
+#: Google's public "Holidays in <country>" iCalendar feeds (keyless, maintained, lunar-correct
+#: where relevant). The calendar token is usually the ISO-3166 alpha-2 code, but Google grew a
+#: handful of legacy names — map the exceptions, fall back to the code. An unknown country whose
+#: token 404s simply degrades to "no holiday feed" (the module already never raises).
+_CAL_TOKEN: dict[str, str] = {
+    "US": "usa", "GB": "uk", "IN": "indian", "AU": "australian", "DE": "german",
+    "FR": "french", "IT": "italian", "JP": "japanese", "CN": "china", "CA": "canadian",
+    "BR": "brazilian", "MX": "mexican", "ID": "indonesian", "ZA": "sa", "KR": "south_korea",
+    "AE": "ae", "SG": "singapore", "TH": "th", "PH": "philippines", "RU": "russian",
+}
+
+
+def _feed_url() -> str:
+    """The holiday feed for the user's HOME country (Nepal unless they've moved it)."""
+    cc = "NP"
+    try:
+        from himmy_app import home
+
+        cc = home.get().country_code
+    except Exception:  # noqa: BLE001 - home unreadable → the historical Nepal feed
+        pass
+    token = _CAL_TOKEN.get(cc, cc.lower())
+    return (
+        "https://calendar.google.com/calendar/ical/"
+        f"en.{token}%23holiday%40group.v.calendar.google.com/public/basic.ics"
+    )
+
+
+def reset_cache() -> None:
+    """Forget the in-memory feed (called when the user moves home, so the next read refetches)."""
+    global _events
+    _events = None
+
+
 #: Only Google's calendar host may answer — a redirect anywhere else is refused (SSRF guard).
 _ALLOW_HOSTS = ("calendar.google.com",)
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Accept": "text/calendar"}
@@ -76,7 +105,15 @@ def _snapshot_path() -> Path:
         from himmy_app.config import DEFAULT_DATA_DIR  # frozen-safe per-user fallback
 
         base = DEFAULT_DATA_DIR
-    return base / "connector_cache" / "nepal_holidays.json"
+    # Keyed per home country so moving home never serves another country's stale holidays.
+    cc = "np"
+    try:
+        from himmy_app import home
+
+        cc = home.get().country_code.lower()
+    except Exception:  # noqa: BLE001
+        pass
+    return base / "connector_cache" / f"holidays_{cc}.json"
 
 
 def _is_ics_ct(content_type: str | None) -> bool:
@@ -161,7 +198,8 @@ async def refresh(*, force: bool = False) -> int:
             return len(_events)
     try:
         text = await safe_get_text(
-            _FEED_URL, headers=_HEADERS, allow_hosts=_ALLOW_HOSTS, timeout=20.0, content_ok=_is_ics_ct
+            _feed_url(), headers=_HEADERS, allow_hosts=_ALLOW_HOSTS, timeout=20.0,
+            content_ok=_is_ics_ct
         )
         parsed = _parse_ics(text)
         if parsed:
